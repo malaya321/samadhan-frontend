@@ -1,0 +1,15 @@
+diff --git a/node_modules/react-native-gesture-handler/android/build.gradle b/node_modules/react-native-gesture-handler/android/build.gradle
+index e87e6ea..0a48844 100644
+--- a/node_modules/react-native-gesture-handler/android/build.gradle
++++ b/node_modules/react-native-gesture-handler/android/build.gradle
+@@ -13,8 +13,8 @@ buildscript {
+ 
+     dependencies {
+         classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlin_version")
+-        classpath("com.android.tools.build:gradle:7.2.1")
+-        classpath("com.diffplug.spotless:spotless-plugin-gradle:6.7.2")
++        classpath("com.android.tools.build:gradle:8.6.1")
++        classpath("com.diffplug.spotless:spotless-plugin-gradle:7.0.4")
+     }
+ }
+ 

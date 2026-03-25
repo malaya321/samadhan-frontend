@@ -1,0 +1,6 @@
+module Pods_SamadhaanApp {
+  umbrella header "Pods-SamadhaanApp-umbrella.h"
+
+  export *
+  module * { export * }
+}

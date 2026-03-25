@@ -1,0 +1,2 @@
+# TODO: Fix Register Screen Error Handling (Completed)\n\n✅ Created TODO.md\n✅ Edited src/screens/RegisterScreen.tsx:\n  - Added specific handling for 409 "Mobile already registered" error\n  - Shows user-friendly Alert with Login option pre-filling mobile\n  - Fallback for other errors\n\n**Test:**\n- Run the app (npx expo start --clear)\n- Navigate to Register screen\n- Enter existing mobile number and submit\n- Should show "Mobile Already Registered" alert → Tap "Login" → Navigates to OTP login with mobile pre-filled\n\n✅ Task completed. Check TODO.md for status."
+

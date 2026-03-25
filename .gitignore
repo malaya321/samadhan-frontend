@@ -1,0 +1,11 @@
+.DS_Store
+node_modules/
+
+# Android build outputs
+android/.gradle/
+android/build/
+android/app/build/
+
+# Keystores / signing (keep secrets out of git)
+*.keystore
+android/keystore.properties
