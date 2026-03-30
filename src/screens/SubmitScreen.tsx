@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Animated,
   Dimensions,
   Image,
   KeyboardAvoidingView,
@@ -24,6 +25,9 @@ import { useI18n } from '../i18n';
 import { saveOfflineComplaint } from '../services/OfflineQueue';
 import { apiClient } from '../services/api';
 import { extractValidationErrors, getErrorMessage } from '../utils/errorValidation';
+import Ionicons from 'react-native-vector-icons/Ionicons';
+import CustomAlert, { CustomAlertProps } from '../components/CustomAlert';
+import { getVideoMetaData, Video } from 'react-native-compressor';
 
 Geolocation.setRNConfiguration({
   skipPermissionRequests: true,
@@ -55,6 +59,34 @@ type EvidenceFile = {
   kind: 'photo' | 'video';
 };
 
+type AlertPayload = Omit<CustomAlertProps, 'visible' | 'onClose'> & {
+  onClose?: () => void;
+};
+
+const MAX_EVIDENCE_FILE_SIZE = 50 * 1024 * 1024;
+
+const bytesToMegabytes = (bytes?: number) =>
+  bytes != null ? `${(bytes / (1024 * 1024)).toFixed(2)} MB` : 'unknown size';
+
+const parseNumberValue = (value: unknown) => {
+  if (value === null || value === undefined) return undefined;
+  const numeric = typeof value === 'string' ? Number(value) : Number(value);
+  return Number.isFinite(numeric) ? numeric : undefined;
+};
+
+const getEvidenceFileName = (
+  asset: { fileName?: string | null; mime?: string | null },
+  kind: EvidenceFile['kind'],
+) => {
+  if (asset.fileName?.trim()) return asset.fileName;
+
+  const parsedExt = asset.mime?.split('/')[1]?.split(';')[0];
+  const fallbackExt = kind === 'video' ? 'mp4' : 'jpg';
+  const extension = parsedExt || fallbackExt;
+  const uniqueSuffix = `${Date.now()}_${Math.floor(Math.random() * 1e6)}`;
+  return `evidence_${kind}_${uniqueSuffix}.${extension}`;
+};
+
 export const SubmitScreen = ({ navigation }: { navigation: any }) => {
   const { theme } = useTheme();
   const { t } = useI18n();
@@ -74,7 +106,13 @@ export const SubmitScreen = ({ navigation }: { navigation: any }) => {
   const [gpsLoading, setGpsLoading] = useState(false);
   const [attachments, setAttachments] = useState<EvidenceFile[]>([]);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [attachmentWarning, setAttachmentWarning] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [uploadProgressValue, setUploadProgressValue] = useState(0);
+  const [alertVisible, setAlertVisible] = useState(false);
+  const [alertPayload, setAlertPayload] = useState<AlertPayload | null>(null);
+  const progressAnim = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
     Promise.all([apiClient.get('/masters/wards'), apiClient.get('/masters/categories')])
@@ -96,30 +134,159 @@ export const SubmitScreen = ({ navigation }: { navigation: any }) => {
       .catch(() => setLocalities([]));
   }, [wardId]);
 
-  const styles = makeStyles(theme, fs);
+  const closeAlert = () => {
+    setAlertVisible(false);
+  };
 
-  const addAssets = (assets: NonNullable<ImagePickerResponse['assets']>, actionLabel: string) => {
-    const nextItems = assets
-      .map((asset) => ({
-        ...asset,
-        mime: asset.mimeType ?? asset.type,
-      }))
-      .filter((asset) => asset.uri && asset.mime && /^(image|video)\//i.test(asset.mime))
-      .filter((asset) => !asset.fileSize || asset.fileSize <= 10 * 1024 * 1024)
-      .map((asset): EvidenceFile => ({
-        uri: asset.uri!,
-        type: asset.mime!,
-        name: asset.fileName || `evidence_${Date.now()}`,
-        kind: asset.mime!.startsWith('video/') ? 'video' : 'photo',
+  const handleAlertClose = () => {
+    alertPayload?.onClose?.();
+    closeAlert();
+  };
+
+  const showAlert = (payload: AlertPayload) => {
+    setAlertPayload(payload);
+    setAlertVisible(true);
+  };
+
+  const showOversizedAlert = (label: string) => {
+    showAlert({
+      type: 'warning',
+      title: 'File Too Large',
+      message: `${label} must be 50 MB or smaller.`,
+      confirmText: 'OK',
+    });
+  };
+
+  const animateProgress = (value: number) => {
+    Animated.timing(progressAnim, {
+      toValue: value,
+      duration: 400,
+      useNativeDriver: false,
+    }).start();
+  };
+
+  const styles = makeStyles(theme, fs);
+  const renderLabel = (text: string, icon: string) => (
+    <View style={styles.labelRow}>
+      <Ionicons name={icon} size={16} color={theme.primary} />
+      <Text style={styles.labelText}>{text}</Text>
+    </View>
+  );
+  const progressWidth = progressAnim.interpolate({
+    inputRange: [0, 100],
+    outputRange: ['0%', '100%'],
+  });
+
+  const resetForm = () => {
+    setWardId(null);
+    setLocalityId(null);
+    setLocalities([]);
+    setCategoryId(null);
+    setIssueType('');
+    setDescription('');
+    setAddress('');
+    setIsAnonymous(false);
+    setGps(null);
+    setAttachments([]);
+    setErrors({});
+    setAttachmentWarning(null);
+  };
+
+  const addAssets = async (assets: NonNullable<ImagePickerResponse['assets']>, actionLabel: string) => {
+    const normalized = await Promise.all(
+      assets.map(async (asset) => {
+        const mime = asset.mimeType ?? asset.type;
+        if (!mime || !asset.uri || !/^(image|video)\//i.test(mime)) {
+          return null;
+        }
+        const kind: EvidenceFile['kind'] = mime.startsWith('video/') ? 'video' : 'photo';
+        let uri = asset.uri!;
+        let finalSize = asset.fileSize;
+
+        if (kind === 'video') {
+          console.log('Compressing video, original size:', bytesToMegabytes(asset.fileSize));
+          try {
+            uri = await Video.compress(asset.uri!, {
+              compressionMethod: 'auto',
+              quality: 0.7,
+            });
+          } catch (compressionError) {
+            console.warn('Video compression failed', compressionError);
+          }
+
+          try {
+            const metadata = await getVideoMetaData(uri);
+            const metadataSize = parseNumberValue(metadata?.size);
+            if (metadataSize) {
+              finalSize = metadataSize;
+            }
+          } catch (metadataError) {
+            console.warn('Unable to read compressed video metadata', metadataError);
+          }
+
+          console.log('Compressing video, compressed size:', bytesToMegabytes(finalSize));
+        }
+
+        const sizeForEntry = finalSize ?? asset.fileSize;
+        if (kind === 'video' && sizeForEntry && sizeForEntry > MAX_EVIDENCE_FILE_SIZE) {
+          showOversizedAlert('Video');
+          return null;
+        }
+
+        return { file: asset, mime, kind, uri, size: sizeForEntry };
+      }),
+    );
+
+    const nextItems = normalized
+      .filter(
+        (entry): entry is {
+          file: typeof assets[number];
+          mime: string;
+          kind: EvidenceFile['kind'];
+          uri: string;
+          size?: number;
+        } => Boolean(entry),
+      )
+      .filter((entry) => {
+        const actualSize = entry.size ?? entry.file.fileSize;
+        return !actualSize || actualSize <= MAX_EVIDENCE_FILE_SIZE;
+      })
+      .map((entry): EvidenceFile => ({
+        uri: entry.uri,
+        type: entry.mime,
+        name: getEvidenceFileName(entry.file, entry.kind),
+        kind: entry.kind,
       }));
 
     if (nextItems.length === 0) {
-      Alert.alert('Unsupported File', 'Please select image or video files up to 10MB each.');
+      setAttachmentWarning('Each evidence file must be an image/video and 50MB or smaller.');
       return;
     }
 
-    setAttachments((previous) => [...previous, ...nextItems].slice(0, 5));
-    Alert.alert('Evidence Added', `${nextItems.length} ${actionLabel} file(s) ready to submit.`);
+    let nextWarning: string | null = null;
+    setAttachments((previous) => {
+      if (previous.length >= 5) {
+        nextWarning = 'Maximum of 5 attachments reached.';
+        return previous;
+      }
+
+      const availableSlots = 5 - previous.length;
+      const toAdd = nextItems.slice(0, availableSlots);
+      if (toAdd.length === 0) {
+        nextWarning = 'Maximum of 5 attachments reached.';
+        return previous;
+      }
+
+      const newList = [...previous, ...toAdd];
+      nextWarning =
+        toAdd.length < nextItems.length
+          ? 'Only 5 attachments are allowed; extra files were skipped.'
+          : null;
+
+      return newList;
+    });
+
+    setAttachmentWarning(nextWarning);
   };
 
   const requestPermission = async (permission: string) => {
@@ -138,10 +305,11 @@ export const SubmitScreen = ({ navigation }: { navigation: any }) => {
     const options: CameraOptions = {
       mediaType: 'photo',
       quality: 0.8,
+      saveToPhotos: false,
     };
     const response = await launchCamera(options);
     if (response.assets?.length) {
-      addAssets(response.assets, 'photo');
+      await addAssets(response.assets, 'photo');
     }
   };
 
@@ -157,10 +325,11 @@ export const SubmitScreen = ({ navigation }: { navigation: any }) => {
       mediaType: 'video',
       videoQuality: 'high',
       durationLimit: 120,
+      saveToPhotos: false,
     };
     const response = await launchCamera(options);
     if (response.assets?.length) {
-      addAssets(response.assets, 'video');
+      await addAssets(response.assets, 'video');
     }
   };
 
@@ -183,7 +352,7 @@ export const SubmitScreen = ({ navigation }: { navigation: any }) => {
     };
     const response = await launchImageLibrary(options);
     if (response.assets?.length) {
-      addAssets(response.assets, 'media');
+      await addAssets(response.assets, 'media');
     }
   };
 
@@ -226,7 +395,6 @@ export const SubmitScreen = ({ navigation }: { navigation: any }) => {
         lat: position.coords.latitude,
         lng: position.coords.longitude,
       });
-      Alert.alert('Location Captured', 'Current GPS location added successfully.');
     } catch (error) {
       console.warn('captureGps error', error);
       Alert.alert('GPS Error', 'Unable to capture your current location.');
@@ -248,81 +416,219 @@ export const SubmitScreen = ({ navigation }: { navigation: any }) => {
     return Object.keys(nextErrors).length === 0;
   };
 
-  const handleSubmit = async () => {
-    if (!validate()) return;
-    Alert.alert(
-      'Confirm Complaint Submission',
-      'Please confirm that you want to submit this complaint now.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Submit',
-          onPress: async () => {
-            setSubmitting(true);
-            const payload = {
-              categoryId,
-              issueType: issueType.trim(),
-              description: description.trim(),
-              wardId,
-              localityId,
-              address: address.trim(),
-              latitude: gps?.lat,
-              longitude: gps?.lng,
-              isAnonymous,
-            };
+  // Helper function to create FormData for file upload
+  const createFileFormData = (file: EvidenceFile): FormData => {
+    const formData = new FormData();
+    
+    // For React Native, we need to create a proper file object
+    // The file object should have uri, name, and type properties
+    const fileObject = {
+      uri: file.uri,
+      type: file.type,
+      name: file.name,
+    };
+    
+    // Append the file with the key expected by the backend
+    formData.append('file', fileObject as any);
+    
+    // Some backends expect additional metadata
+    formData.append('fileName', file.name);
+    formData.append('fileType', file.type);
+    formData.append('fileKind', file.kind);
+    
+    return formData;
+  };
 
-            try {
-              const netState = await NetInfo.fetch();
-              if (!netState.isConnected) {
-                await saveOfflineComplaint(`LOCAL_${Date.now()}`, payload, attachments);
-                Alert.alert('Saved Offline', 'The complaint has been queued and will sync when connectivity returns.');
-                navigation.navigate('MyCases');
-                return;
-              }
+  // Upload a single file with retry logic
+  const uploadFile = async (complaintId: string | number, file: EvidenceFile, retryCount = 0): Promise<any> => {
+    const maxRetries = 2;
+    const formData = createFileFormData(file);
+    
+    try {
+      const response = await apiClient.post(`/complaints/${complaintId}/attachments`, formData, {
+        headers: {
+          'Content-Type': 'multipart/form-data',
+          'Accept': 'application/json',
+        },
+        timeout: 30000, // 30 second timeout for file uploads
+      });
+      
+      console.log(`File ${file.name} uploaded successfully`, response.data);
+      return response.data;
+    } catch (error) {
+      console.error(`Failed to upload ${file.name}:`, error);
+      
+      // Retry logic
+      if (retryCount < maxRetries) {
+        console.log(`Retrying upload for ${file.name}, attempt ${retryCount + 1}`);
+        await new Promise(resolve => setTimeout(resolve, 1000 * (retryCount + 1))); // Exponential backoff
+        return uploadFile(complaintId, file, retryCount + 1);
+      }
+      
+      throw new Error(`Failed to upload ${file.name} after ${maxRetries} attempts`);
+    }
+  };
 
-              const response = await apiClient.post('/complaints', payload);
-              const complaintId = response.data?.complaintId || response.data?.id;
-              if (!complaintId) throw new Error('Complaint creation failed.');
+  const showProgress = (value: number) => {
+    setUploadProgressValue(value);
+    animateProgress(value);
+  };
 
-              for (const item of attachments) {
-                const formData = new FormData();
-                formData.append('file', { uri: item.uri, name: item.name, type: item.type } as never);
-                await apiClient.post(`/complaints/${complaintId}/attachments`, formData, {
-                  headers: { 'Content-Type': 'multipart/form-data' },
-                });
-              }
+  const uploadAttachmentsSequential = async (complaintId: string | number, files: EvidenceFile[]) => {
+    const errors: string[] = [];
+    setUploading(true);
+    showProgress(0);
 
-              Alert.alert('Success', `Complaint #${response.data?.complaintNumber || complaintId} submitted successfully.`, [
-                { text: 'View Cases', onPress: () => navigation.navigate('MyCases') },
-                { text: 'OK', onPress: () => navigation.goBack() },
-              ]);
-            } catch (error: unknown) {
-              const validationErrors = extractValidationErrors(error);
-              setErrors((previous) => ({ ...previous, ...validationErrors }));
-              Alert.alert('Error', validationErrors.general || getErrorMessage(error, t.common.error));
-            } finally {
-              setSubmitting(false);
-            }
-          }
+    for (let index = 0; index < files.length; index++) {
+      const file = files[index];
+      try {
+        await uploadFile(complaintId, file);
+        const percent = Math.round(((index + 1) / files.length) * 100);
+        showProgress(percent);
+      } catch (error: any) {
+        errors.push(error.message || `Failed to upload ${file.name}`);
+      }
+    }
+
+    setUploading(false);
+    return errors;
+  };
+
+  const processSubmit = async () => {
+    setSubmitting(true);
+    try {
+      const payload = {
+        categoryId,
+        issueType: issueType.trim(),
+        description: description.trim(),
+        wardId,
+        localityId,
+        address: address.trim(),
+        latitude: gps?.lat,
+        longitude: gps?.lng,
+        isAnonymous,
+      };
+
+      const netState = await NetInfo.fetch();
+      if (!netState.isConnected) {
+        await saveOfflineComplaint(`LOCAL_${Date.now()}`, payload, attachments);
+        resetForm();
+        showAlert({
+          type: 'info',
+          title: 'Saved Offline',
+          message: 'The complaint has been queued and will sync when connectivity returns.',
+          confirmText: 'View Cases',
+          onConfirm: () => navigation.navigate('MyCases'),
+        });
+        return;
+      }
+
+      console.log('Creating complaint with payload:', payload);
+      const response = await apiClient.post('/complaints', payload);
+      console.log('Complaint created:', response.data);
+
+      const complaintId = response.data?.complaintId || response.data?.id;
+      if (!complaintId) {
+        throw new Error('Complaint creation failed - no ID returned');
+      }
+
+      if (attachments.length > 0) {
+        console.log(`Uploading ${attachments.length} attachments for complaint ${complaintId}`);
+        const uploadErrors = await uploadAttachmentsSequential(complaintId, attachments);
+        if (uploadErrors.length > 0) {
+          const message = uploadErrors.filter(Boolean).join('\n');
+          showAlert({
+            type: 'warning',
+            title: 'Partial Success',
+            message: `Complaint #${complaintId} was created but some files failed to upload.\n${message}`,
+            confirmText: 'View Cases',
+            onConfirm: () => navigation.navigate('MyCases'),
+          });
+          resetForm();
+          return;
         }
-      ]
-    );
+        console.log('All files uploaded successfully');
+      }
+
+      const complaintNumber = response.data?.complaintNumber || complaintId;
+      const attachmentsCount = attachments.length;
+      resetForm();
+      showAlert({
+        type: 'success',
+        title: 'Success',
+        message: `Complaint #${complaintNumber} submitted successfully with ${attachmentsCount} attachment(s).`,
+        confirmText: 'View Cases',
+        onConfirm: () => navigation.navigate('MyCases'),
+      });
+    } catch (error: unknown) {
+      console.error('Submission error:', error);
+      const validationErrors = extractValidationErrors(error);
+      setErrors((previous) => ({ ...previous, ...validationErrors }));
+      let errorMessage = getErrorMessage(error, t.common.error);
+      if (error instanceof Error) {
+        if (error.message.includes('network') || error.message.includes('Network')) {
+          errorMessage = 'Network error. Please check your internet connection and try again.';
+        } else if (error.message.includes('timeout')) {
+          errorMessage = 'Request timed out. Please check your connection and try again.';
+        } else if (error.message.includes('upload')) {
+          errorMessage = 'File upload failed. Please check your file sizes and try again.';
+        }
+      }
+      showAlert({
+        type: 'error',
+        title: 'Error',
+        message: errorMessage,
+      });
+    } finally {
+      setSubmitting(false);
+      setUploading(false);
+      setUploadProgressValue(0);
+      animateProgress(0);
+    }
+  };
+
+  const handleSubmit = () => {
+    if (!validate()) return;
+    showAlert({
+      type: 'info',
+      title: 'Confirm Complaint Submission',
+      message: 'Please confirm that you want to submit this complaint now.',
+      confirmText: 'Submit',
+      cancelText: 'Cancel',
+      showCancel: true,
+      onConfirm: processSubmit,
+    });
   };
 
   return (
     <View style={styles.container}>
       <View style={styles.header}>
         <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
-          <Text style={styles.backText}>{'<'}</Text>
+          <Ionicons name="chevron-back" size={24} color="#fff" />
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>Submit Complaint</Text>
+        <View style={styles.headerTitleRow}>
+          <Ionicons name="send-outline" size={20} color="#fff" />
+          <Text style={styles.headerTitle}>{t.submit.title}</Text>
+        </View>
         <View style={{ width: 40 }} />
       </View>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView style={styles.scroll} contentContainerStyle={{ paddingBottom: 32 }}>
           <View style={styles.card}>
-            <Text style={styles.sectionTitle}>Complaint Submission</Text>
-            <Text style={styles.label}>Ward</Text>
+            {uploading && (
+              <View style={styles.uploadProgress}>
+                <Text style={styles.progressLabel}>Uploading {uploadProgressValue}%</Text>
+                <View style={styles.progressTrack}>
+                  <Animated.View style={[styles.progressFill, { width: progressWidth }]} />
+                </View>
+              </View>
+            )}
+            <View style={styles.sectionTitleRow}>
+              <Ionicons name="clipboard-outline" size={20} color={theme.primary} />
+              <Text style={styles.sectionTitle}>{t.submit.sectionTitle}</Text>
+            </View>
+            
+            {renderLabel(t.submit.wardLabel, 'map-outline')}
             <ScrollView horizontal showsHorizontalScrollIndicator={false}>
               {wards.map((item) => (
                 <TouchableOpacity
@@ -331,7 +637,6 @@ export const SubmitScreen = ({ navigation }: { navigation: any }) => {
                   onPress={() => {
                     setWardId(item.id);
                     setLocalityId(null);
-                    Alert.alert('Ward Selected', `${item.wardNameEn} selected.`);
                   }}
                 >
                   <Text style={[styles.chipText, wardId === item.id && styles.chipTextActive]}>{item.wardNameEn}</Text>
@@ -340,7 +645,7 @@ export const SubmitScreen = ({ navigation }: { navigation: any }) => {
             </ScrollView>
             {errors.wardId ? <Text style={styles.error}>{errors.wardId}</Text> : null}
 
-            <Text style={styles.label}>Locality</Text>
+            {renderLabel(t.submit.localityLabel, 'location-outline')}
             <ScrollView horizontal showsHorizontalScrollIndicator={false}>
               {localities.map((item) => (
                 <TouchableOpacity
@@ -348,24 +653,28 @@ export const SubmitScreen = ({ navigation }: { navigation: any }) => {
                   style={[styles.chip, localityId === item.id && styles.chipActive]}
                   onPress={() => {
                     setLocalityId(item.id);
-                    Alert.alert('Locality Selected', `${item.localityNameEn} selected.`);
                   }}
+                  accessibilityState={{ selected: localityId === item.id }}
                 >
-                  <Text style={[styles.chipText, localityId === item.id && styles.chipTextActive]}>{item.localityNameEn}</Text>
+                  <Text style={[styles.chipText, localityId === item.id && styles.chipTextActive]}>
+                    {item.localityNameEn}
+                  </Text>
                 </TouchableOpacity>
               ))}
             </ScrollView>
+            {wardId && localities.length === 0 && (
+              <Text style={styles.hintText}>Select ward to show locality options.</Text>
+            )}
             {errors.localityId ? <Text style={styles.error}>{errors.localityId}</Text> : null}
 
-            <Text style={styles.label}>Category</Text>
+            {renderLabel(t.submit.categoryLabel, 'layers-outline')}
             <ScrollView horizontal showsHorizontalScrollIndicator={false}>
               {categories.map((item) => (
                 <TouchableOpacity
                   key={item.id}
-                  style={[styles.chip, categoryId === item.id && styles.chipActive]}
+              style={[styles.chip, categoryId === item.id && styles.chipActive]}
                   onPress={() => {
                     setCategoryId(item.id);
-                    Alert.alert('Category Selected', `${item.nameEn} selected.`);
                   }}
                 >
                   <Text style={[styles.chipText, categoryId === item.id && styles.chipTextActive]}>
@@ -376,29 +685,29 @@ export const SubmitScreen = ({ navigation }: { navigation: any }) => {
             </ScrollView>
             {errors.categoryId ? <Text style={styles.error}>{errors.categoryId}</Text> : null}
 
-            <Text style={styles.label}>Issue Type</Text>
+            {renderLabel(t.submit.issueTypeLabel, 'alert-circle-outline')}
             <TextInput
               style={styles.input}
               value={issueType}
               onChangeText={setIssueType}
-              placeholder="Issue type"
+              placeholder={t.submit.issueTypePlaceholder}
               placeholderTextColor={theme.textSecondary}
             />
             {errors.issueType ? <Text style={styles.error}>{errors.issueType}</Text> : null}
 
-            <Text style={styles.label}>Detailed Description</Text>
+            {renderLabel(t.submit.descriptionLabel, 'document-text-outline')}
             <TextInput
               style={[styles.input, styles.textArea]}
               value={description}
               onChangeText={setDescription}
-              placeholder="Describe the issue in detail"
+              placeholder={t.submit.descPlaceholder}
               placeholderTextColor={theme.textSecondary}
               multiline
               numberOfLines={5}
             />
             {errors.description ? <Text style={styles.error}>{errors.description}</Text> : null}
 
-            <Text style={styles.label}>Address (Optional)</Text>
+            {renderLabel(t.submit.addressLabel, 'home-outline')}
             <TextInput
               style={[styles.input, styles.textArea]}
               value={address}
@@ -409,61 +718,77 @@ export const SubmitScreen = ({ navigation }: { navigation: any }) => {
               numberOfLines={3}
             />
 
-            <View style={styles.switchRow}>
-              <Text style={styles.label}>Submit Anonymously</Text>
+            <View style={[styles.switchRow, styles.switchLabelRow]}>
+              <View style={styles.switchLabelContent}>
+                <Ionicons name="eye-off-outline" size={16} color={theme.primary} />
+                <Text style={styles.labelText}>{t.submit.anonymous}</Text>
+              </View>
               <Switch
                 value={isAnonymous}
                 onValueChange={(value) => {
                   setIsAnonymous(value);
-                  Alert.alert('Preference Updated', `Anonymous submission ${value ? 'enabled' : 'disabled'}.`);
                 }}
                 trackColor={{ false: '#767577', true: theme.primary }}
                 thumbColor="#fff"
               />
             </View>
 
-            <Text style={styles.label}>GPS Location</Text>
+            {renderLabel(t.submit.gpsLabel, 'navigate-outline')}
             <TouchableOpacity style={styles.actionBtn} onPress={() => captureGps().catch(() => {})} disabled={gpsLoading}>
               {gpsLoading ? (
                 <ActivityIndicator color="#fff" />
               ) : (
-                <Text style={styles.actionBtnText}>
-                  {gps ? `${gps.lat.toFixed(6)}, ${gps.lng.toFixed(6)}` : 'Capture Current Location'}
-                </Text>
+                <View style={styles.actionBtnContent}>
+                  <Ionicons name="navigate-circle-outline" size={16} color="#fff" />
+                  <Text style={styles.actionBtnText}>
+                    {gps ? `${gps.lat.toFixed(6)}, ${gps.lng.toFixed(6)}` : t.submit.gpsButton}
+                  </Text>
+                </View>
               )}
             </TouchableOpacity>
             {errors.gps ? <Text style={styles.error}>{errors.gps}</Text> : null}
 
-            <Text style={styles.label}>Evidence Files</Text>
+            {renderLabel(t.submit.evidenceLabel, 'image-outline')}
             <View style={styles.actionsRow}>
               <TouchableOpacity style={styles.mediaBtn} onPress={() => pickPhoto().catch(() => {})}>
-                <Text style={styles.mediaBtnText}>Take Photo</Text>
+                <View style={styles.mediaBtnContent}>
+                  <Ionicons name="camera-outline" size={16} color="#fff" />
+                  <Text style={styles.mediaBtnText}>{t.submit.takePhoto}</Text>
+                </View>
               </TouchableOpacity>
               <TouchableOpacity style={styles.mediaBtn} onPress={() => recordVideo().catch(() => {})}>
-                <Text style={styles.mediaBtnText}>Record Video</Text>
+                <View style={styles.mediaBtnContent}>
+                  <Ionicons name="videocam-outline" size={16} color="#fff" />
+                  <Text style={styles.mediaBtnText}>{t.submit.recordVideo}</Text>
+                </View>
               </TouchableOpacity>
               <TouchableOpacity style={styles.mediaBtn} onPress={() => pickMedia().catch(() => {})}>
-                <Text style={styles.mediaBtnText}>Choose Media</Text>
+                <View style={styles.mediaBtnContent}>
+                  <Ionicons name="images-outline" size={16} color="#fff" />
+                  <Text style={styles.mediaBtnText}>{t.submit.chooseMedia}</Text>
+                </View>
               </TouchableOpacity>
             </View>
             {errors.attachments ? <Text style={styles.error}>{errors.attachments}</Text> : null}
+            {attachmentWarning ? <Text style={styles.warningText}>{attachmentWarning}</Text> : null}
 
             <View style={styles.previewGrid}>
               {attachments.map((item, index) => (
                 <View key={`${item.uri}_${index}`} style={styles.previewCard}>
-                  {item.kind === 'photo' ? (
-                    <Image source={{ uri: item.uri }} style={styles.previewImage} />
-                  ) : (
-                    <View style={styles.fileBox}>
-                      <Text style={styles.fileType}>{item.kind.toUpperCase()}</Text>
-                      <Text style={styles.fileName} numberOfLines={3}>{item.name}</Text>
-                    </View>
-                  )}
+              {item.kind === 'photo' ? (
+                <Image source={{ uri: item.uri }} style={styles.previewImage} />
+              ) : (
+                <View style={styles.fileBox}>
+                  <Ionicons name="videocam-outline" size={18} color={theme.primary} style={styles.fileIcon} />
+                  <Text style={styles.fileType}>{item.kind.toUpperCase()}</Text>
+                  <Text style={styles.fileName} numberOfLines={3}>{item.name}</Text>
+                </View>
+              )}
                   <TouchableOpacity
                     style={styles.removeBtn}
                     onPress={() => {
                       setAttachments((previous) => previous.filter((_, currentIndex) => currentIndex !== index));
-                      Alert.alert('Removed', 'Evidence file removed from this complaint.');
+                      setAttachmentWarning(null);
                     }}
                   >
                     <Text style={styles.removeText}>x</Text>
@@ -473,11 +798,25 @@ export const SubmitScreen = ({ navigation }: { navigation: any }) => {
             </View>
 
             <TouchableOpacity style={[styles.submitBtn, submitting && styles.disabledBtn]} onPress={handleSubmit} disabled={submitting}>
-              {submitting ? <ActivityIndicator color="#fff" /> : <Text style={styles.submitBtnText}>Submit Complaint</Text>}
+              {submitting ? (
+                <ActivityIndicator color="#fff" />
+              ) : (
+                <View style={styles.submitBtnContent}>
+                  <Ionicons name="send-outline" size={18} color="#fff" />
+                  <Text style={styles.submitBtnText}>{t.submit.submitBtn}</Text>
+                </View>
+              )}
             </TouchableOpacity>
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
+      {alertPayload && (
+        <CustomAlert
+          visible={alertVisible}
+          {...alertPayload}
+          onClose={handleAlertClose}
+        />
+      )}
     </View>
   );
 };
@@ -486,36 +825,66 @@ const makeStyles = (theme: any, fs: (value: number) => number) => StyleSheet.cre
   container: { flex: 1, backgroundColor: theme.background },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingTop: Platform.OS === 'ios' ? 48 : 16, paddingBottom: 12, backgroundColor: theme.primary, borderBottomLeftRadius: 20, borderBottomRightRadius: 20 },
   backBtn: { padding: 8 },
-  backText: { fontSize: fs(24), color: '#fff' },
-  headerTitle: { fontSize: fs(18), fontWeight: '700', color: '#fff' },
+  headerTitle: { fontSize: fs(18), fontWeight: '700', color: '#fff', marginLeft: 6 },
+  headerTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   scroll: { flex: 1 },
   card: { backgroundColor: theme.surface, margin: 16, padding: 16, borderRadius: 16, elevation: 2, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.08, shadowRadius: 8 },
-  sectionTitle: { fontSize: fs(18), fontWeight: '700', color: theme.primary, marginBottom: 16 },
-  label: { fontSize: fs(14), fontWeight: '600', color: theme.text, marginTop: 14, marginBottom: 8 },
+  sectionTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 12 },
+  sectionTitle: { fontSize: fs(18), fontWeight: '700', color: theme.primary, marginBottom: 4 },
+  labelRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 14, marginBottom: 8 },
+  labelText: { fontSize: fs(14), fontWeight: '600', color: theme.text },
   chip: { paddingHorizontal: 14, paddingVertical: 8, backgroundColor: theme.inputBg || '#f5f5f5', borderRadius: 20, marginRight: 8, borderWidth: 1, borderColor: theme.border || '#e0e0e0' },
-  chipActive: { backgroundColor: theme.primary, borderColor: theme.primary },
+  chipActive: { backgroundColor: '#0B296E', borderColor: '#0B296E' },
   chipText: { fontSize: fs(13), color: theme.text },
   chipTextActive: { color: '#fff', fontWeight: '700' },
+  hintText: { fontSize: fs(13), color: '#0B296E', marginTop: 6, marginLeft: 4 },
   input: { backgroundColor: theme.inputBg || '#f5f5f5', borderRadius: 12, padding: 12, fontSize: fs(14), color: theme.text, borderWidth: 1, borderColor: theme.border || '#e0e0e0' },
   textArea: { minHeight: 80, textAlignVertical: 'top' as const },
   switchRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  switchLabelRow: { marginTop: 14, marginBottom: 8 },
+  switchLabelContent: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   actionBtn: { backgroundColor: theme.primary, borderRadius: 12, padding: 14, alignItems: 'center', marginTop: 4 },
+  actionBtnContent: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   actionBtnText: { color: '#fff', fontSize: fs(14), fontWeight: '700' },
   actionsRow: { flexDirection: 'row', gap: 8, marginTop: 8 },
   mediaBtn: { flex: 1, backgroundColor: theme.primary, borderRadius: 12, padding: 12, alignItems: 'center' },
+  mediaBtnContent: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   mediaBtnText: { color: '#fff', fontSize: fs(12), fontWeight: '700', textAlign: 'center' },
   previewGrid: { flexDirection: 'row', flexWrap: 'wrap', marginTop: 12 },
   previewCard: { width: (width - 72) / 3, height: (width - 72) / 3, borderRadius: 10, overflow: 'hidden', position: 'relative', marginRight: 8, marginBottom: 8, backgroundColor: theme.inputBg || '#f5f5f5', borderWidth: 1, borderColor: theme.border || '#e0e0e0' },
   previewImage: { width: '100%', height: '100%' },
   fileBox: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 8 },
+  fileIcon: { marginBottom: 8 },
   fileType: { fontSize: fs(12), fontWeight: '800', color: theme.primary, marginBottom: 6 },
   fileName: { fontSize: fs(11), color: theme.text, textAlign: 'center' },
   removeBtn: { position: 'absolute', top: 5, right: 5, backgroundColor: 'rgba(0,0,0,0.55)', width: 24, height: 24, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   removeText: { color: '#fff', fontSize: 14, fontWeight: '700' },
   submitBtn: { backgroundColor: '#138808', borderRadius: 12, padding: 16, alignItems: 'center', marginTop: 16 },
+  submitBtnContent: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   submitBtnText: { color: '#fff', fontSize: fs(16), fontWeight: '700' },
   disabledBtn: { opacity: 0.6 },
+  warningText: { color: '#FFA000', fontSize: fs(12), marginTop: 4 },
   error: { color: '#C62828', fontSize: fs(12), marginTop: 4 },
+  uploadProgress: {
+    marginBottom: 14,
+  },
+  progressLabel: {
+    fontSize: fs(12),
+    color: theme.textSecondary,
+    marginBottom: 6,
+    fontWeight: '600',
+  },
+  progressTrack: {
+    height: 6,
+    borderRadius: 4,
+    backgroundColor: '#E0E4EA',
+    overflow: 'hidden',
+  },
+  progressFill: {
+    height: 6,
+    borderRadius: 4,
+    backgroundColor: theme.primary,
+  },
 });
 
 export default SubmitScreen;

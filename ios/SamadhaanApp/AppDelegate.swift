@@ -12,7 +12,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     let bridge = RCTBridge(delegate: self, launchOptions: launchOptions)
     let rootView = RCTRootView(
       bridge: bridge!,
-      moduleName: "SamadhaanApp",
+      moduleName: "Pratikara",
       initialProperties: nil
     )
     rootView.backgroundColor = UIColor.white

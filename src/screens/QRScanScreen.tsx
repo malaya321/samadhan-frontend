@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Platform, Text, TouchableOpacity, View } from 'react-native';
-import CameraKitCameraScreen from 'react-native-camera-kit';
+import { Camera } from 'react-native-camera-kit';
 import { request, PERMISSIONS, RESULTS } from 'react-native-permissions';
 import { useTheme } from '../contexts/ThemeContext';
 import { useI18n } from '../i18n';
@@ -84,7 +84,7 @@ export const QRScanScreen = ({ navigation }: { navigation: any }) => {
 
   return (
     <View style={{ flex: 1, backgroundColor: '#000' }}>
-      <CameraKitCameraScreen
+      <Camera
         style={{ flex: 1 }}
         scanBarcode={true}
         laserColor={theme.primary}

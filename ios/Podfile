@@ -5,6 +5,8 @@ require Pod::Executable.execute_command('node', ['-p',
     {paths: [process.argv[1]]},
   )', __dir__]).strip
 
+require_relative '../node_modules/react-native-permissions/scripts/setup'
+
 # react-native-maps >= 1.14 expects get_folly_config (added in newer RN).
 # Provide a minimal shim for RN 0.73 to avoid podspec failure.
 unless defined?(get_folly_config)
@@ -26,6 +28,7 @@ end
 
 target 'SamadhaanApp' do
   config = use_native_modules!
+  setup_permissions(config)
 
   use_react_native!(
     :path => config[:reactNativePath],

@@ -94,13 +94,22 @@ export const HomeScreen = ({ navigation }: { navigation: any }) => {
   const accentLight = theme.primary + '20';
   const secondaryLight = '#fff5e8';
 
+  const navigateRoot = (screen: string) => {
+    const parentNav = navigation.getParent();
+    if (parentNav) {
+      parentNav.navigate(screen);
+    } else {
+      navigation.navigate(screen);
+    }
+  };
+
   const quickActions: Array<{ label: string; icon: IoniconName; color: string; onPress: () => void }> = [
     { label: t.nav.submit, icon: 'pencil-outline', color: '#FF9933', onPress: () => navigation.navigate('Submit') },
     { label: t.nav.myCases, icon: 'clipboard-outline', color: '#1681FF', onPress: () => navigation.navigate('MyCases') },
     { label: t.nav.services, icon: 'construct-outline', color: '#01A66D', onPress: () => navigation.navigate('Services') },
-    { label: 'Emergency', icon: 'alert-circle-outline', color: '#C62828', onPress: () => navigation.navigate('Emergency') },
-    { label: 'Updates', icon: 'megaphone-outline', color: '#7B1FA2', onPress: () => navigation.navigate('PublicUpdates') },
-    { label: 'Scan QR', icon: 'qr-code-outline', color: '#FF9933', onPress: () => navigation.navigate('QRScan') },
+    { label: t.nav.emergency, icon: 'alert-circle-outline', color: '#C62828', onPress: () => navigateRoot('Emergency') },
+    { label: t.nav.updates, icon: 'megaphone-outline', color: '#7B1FA2', onPress: () => navigateRoot('PublicUpdates') },
+    { label: t.nav.scanQr, icon: 'qr-code-outline', color: '#FF9933', onPress: () => navigateRoot('QRScan') },
   ];
 
   const getStatusStyle = (status: string) => ({
@@ -261,14 +270,16 @@ export const HomeScreen = ({ navigation }: { navigation: any }) => {
     },
     qaCard: {
       width: (width - 48) / 3,
-      backgroundColor: '#fff',
+      backgroundColor: theme.surface,
       borderRadius: 20,
       paddingVertical: 14,
       alignItems: 'center',
       marginBottom: 14,
+      borderWidth: 1,
+      borderColor: theme.border,
       shadowColor: '#000',
       shadowOffset: { width: 0, height: 4 },
-      shadowOpacity: 0.1,
+      shadowOpacity: 0.12,
       shadowRadius: 12,
       elevation: 3,
     },
@@ -292,12 +303,12 @@ export const HomeScreen = ({ navigation }: { navigation: any }) => {
       letterSpacing: 0.5,
     },
     caseCard: { 
-      backgroundColor: '#fff',
+      backgroundColor: theme.surface,
       borderRadius: 20,
       padding: 16,
       marginBottom: 12,
       borderWidth: 1,
-      borderColor: '#F2F2F2',
+      borderColor: theme.border,
       shadowColor: '#000',
       shadowOffset: { width: 0, height: 6 },
       shadowOpacity: 0.05,
@@ -308,14 +319,14 @@ export const HomeScreen = ({ navigation }: { navigation: any }) => {
       borderRadius: 999,
       paddingVertical: 4,
       paddingHorizontal: 12,
-      backgroundColor: '#FBE9E7',
+      backgroundColor: accentLight,
       alignSelf: 'flex-start',
       marginBottom: 6,
     },
     caseTagText: {
       fontSize: fs(9),
       fontWeight: '700',
-      color: '#BF360C',
+      color: theme.primary,
       letterSpacing: 0.6,
       textTransform: 'uppercase',
     },
@@ -348,13 +359,15 @@ export const HomeScreen = ({ navigation }: { navigation: any }) => {
       flexDirection: 'row',
       alignItems: 'center',
       gap: 4,
+      backgroundColor: theme.primary + '15',
     },
     badgeText: { 
       fontSize: fs(10), 
       fontWeight: '700',
+      color: theme.primary,
     },
     syncBanner: {
-      backgroundColor: '#FFF3E0',
+      backgroundColor: theme.surface,
       borderRadius: 12,
       padding: 14,
       marginHorizontal: 16,
@@ -363,16 +376,16 @@ export const HomeScreen = ({ navigation }: { navigation: any }) => {
       alignItems: 'center',
       justifyContent: 'space-between',
       borderWidth: 1,
-      borderColor: '#FFB74D',
+      borderColor: theme.border,
     },
     syncText: { 
       fontSize: fs(13), 
-      color: '#E65C00', 
+      color: theme.text,
       flex: 1,
       fontWeight: '500',
     },
     syncBtn: { 
-      backgroundColor: '#E65C00', 
+      backgroundColor: theme.primary, 
       borderRadius: 20, 
       paddingHorizontal: 16, 
       paddingVertical: 8,
@@ -441,7 +454,7 @@ export const HomeScreen = ({ navigation }: { navigation: any }) => {
           <Text style={styles.name}>{profile?.fullName || 'Citizen'}</Text>
         </View>
         <Text style={styles.subtext} numberOfLines={1}>
-          {lang === 'or' ? 'ବୁଗୁଡ଼ାର ନିର୍ବାଚନମଣ୍ଡଳୀ' : 'Constituency in Buguda'}
+          {lang === 'or' ? 'ପୋଲୋସର ନିର୍ବାଚନମଣ୍ଡଳୀ' : 'Polasara Constituency'}
         </Text>
         {/* <View style={styles.heroCard}>
           <Text style={styles.heroTitle}>
@@ -508,7 +521,7 @@ export const HomeScreen = ({ navigation }: { navigation: any }) => {
               <Text style={[styles.statNum, { color: theme.secondary || '#F57F17' }]}>
                 {stats?.open || 0}
               </Text>
-              <Text style={styles.statLabel}>Open Cases</Text>
+              <Text style={styles.statLabel}>{t.stats.openCases}</Text>
             </View>
           </View>
         )}

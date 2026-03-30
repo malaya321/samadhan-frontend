@@ -8,8 +8,9 @@ export type ExpoExtraConfig = {
 export const appConfig = {
   extra: {
     apiBaseUrl: 'https://5ls8xq48-44396.inc1.devtunnels.ms/api/v1',
-    androidApiBaseUrl: 'http://10.0.2.2:5000/api/v1',
-    iosApiBaseUrl: 'http://localhost:5000/api/v1',
-    windowsApiBaseUrl: 'http://localhost:5000/api/v1',
+    // apiBaseUrl: 'https://api.samadhans.online/api/v1',
+    androidApiBaseUrl: 'https://api.samadhans.online/api/v1',
+    iosApiBaseUrl: 'https://api.samadhans.online/api/v1',
+    windowsApiBaseUrl: 'https://api.samadhans.online/api/v1',
   } as ExpoExtraConfig,
 } as const;

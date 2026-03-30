@@ -128,8 +128,8 @@ export const OtpLoginScreen = ({ navigation, route }: { navigation: any; route?:
     container: { flex: 1, backgroundColor: theme.background, justifyContent: 'center', paddingHorizontal: 24 },
     card: { backgroundColor: theme.surface, borderRadius: 16, padding: 28, elevation: 4 },
     logo: { alignItems: 'center', marginBottom: 28 },
-    logoText: { fontSize: fs(28), fontWeight: '800', color: theme.primary },
-    subtitle: { fontSize: fs(12), color: theme.textSecondary, textAlign: 'center', marginTop: 4 },
+    logoText: { fontSize: fs(28), fontWeight: '800', color: '#001f3f' },
+    subtitle: { fontSize: fs(12), color: '#001f3f', textAlign: 'center', marginTop: 4 },
     label: { fontSize: fs(13), fontWeight: '600', color: theme.text, marginBottom: 6 },
     input: {
       backgroundColor: theme.inputBg,
@@ -152,6 +152,7 @@ export const OtpLoginScreen = ({ navigation, route }: { navigation: any; route?:
     btnText: { color: '#fff', fontSize: fs(16), fontWeight: '700' },
     linkBtn: { alignItems: 'center', marginTop: 14 },
     linkText: { color: theme.primary, fontSize: fs(14), fontWeight: '600' },
+    linkTextHighlighted: { color: '#001f3f', fontSize: fs(14), fontWeight: '600' },
     otpRow: { flexDirection: 'row', justifyContent: 'space-between', marginVertical: 12 },
     otpBox: {
       width: 46,
@@ -216,10 +217,10 @@ export const OtpLoginScreen = ({ navigation, route }: { navigation: any; route?:
               {loading ? <ActivityIndicator color="#fff" /> : <Text style={styles.btnText}>{t.auth.sendOtp}</Text>}
             </TouchableOpacity>
             <TouchableOpacity style={styles.linkBtn} onPress={() => navigation.navigate('Register')}>
-              <Text style={styles.linkText}>{t.auth.register}</Text>
+              <Text style={styles.linkTextHighlighted}>{t.auth.register}</Text>
             </TouchableOpacity>
             <TouchableOpacity style={styles.linkBtn} onPress={() => navigation.navigate('StaffLogin')}>
-              <Text style={styles.linkText}>Staff / Officer login</Text>
+              <Text style={styles.linkTextHighlighted}>Staff / Officer login</Text>
             </TouchableOpacity>
           </>
         ) : (
