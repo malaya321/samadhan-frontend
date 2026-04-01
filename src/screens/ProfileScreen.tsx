@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import {
-  View, Text, TouchableOpacity, StyleSheet, ScrollView, Switch, Alert
+  View, Text, TouchableOpacity, StyleSheet, ScrollView, Alert
 } from 'react-native';
 import { useTheme }     from '../contexts/ThemeContext';
 import { useI18n }      from '../i18n';
@@ -12,9 +12,9 @@ import Ionicons from 'react-native-vector-icons/Ionicons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 export const ProfileScreen = ({ navigation }: { navigation: any }) => {
-  const { theme, isDark, toggleDark } = useTheme();
+  const { theme } = useTheme();
   const { t, lang, setLang }          = useI18n();
-  const { fs, fontScale, setFontScale, toggleHighContrast, highContrast } = useA11y();
+  const { fs } = useA11y();
   const { profile, logout }           = useAuthStore();
   const insets = useSafeAreaInsets();
   const initial = (profile?.fullName?.trim()?.[0] ?? 'P').toUpperCase();
@@ -170,50 +170,6 @@ export const ProfileScreen = ({ navigation }: { navigation: any }) => {
               </View>
             ))}
           </View>
-        </View>
-      </View>
-
-      {/* Appearance */}
-      <View style={[s.section, s.sectionClayd]}>
-        <Text style={s.sectionHdr}>APPEARANCE</Text>
-        <View style={s.row}>
-          <View style={s.rowIconLabel}>
-            <Ionicons name="moon-outline" size={18} color={theme.text} style={s.rowIcon} />
-            <Text style={s.rowLabel}>{t.profile.darkMode}</Text>
-          </View>
-          <Switch value={isDark} onValueChange={toggleDark}
-            trackColor={{false:theme.border, true:theme.primary}}/>
-        </View>
-        <View style={s.row}>
-          <View>
-            <View style={s.rowIconLabel}>
-              <Ionicons name="text-outline" size={16} color={theme.text} style={s.rowIcon} />
-              <Text style={s.rowLabel}>{t.profile.fontSize}</Text>
-            </View>
-            <Text style={s.rowSub}>{Math.round(fontScale*100)}%</Text>
-          </View>
-          <View style={{flexDirection:'row', gap:8, alignItems:'center'}}>
-            {[0.8, 1.0, 1.3, 1.6, 2.0].map(scale => (
-              <TouchableOpacity key={scale}
-                style={{width:32, height:32, borderRadius:6,
-                  backgroundColor:Math.abs(fontScale-scale)<0.05 ? theme.primary : theme.inputBg,
-                  justifyContent:'center', alignItems:'center'}}
-                onPress={() => setFontScale(scale)}>
-                <Text style={{color:Math.abs(fontScale-scale)<.05?'#fff':theme.text,
-                  fontSize:11, fontWeight:'700'}}>
-                  {scale===1?'A':scale<1?'a':'A+'}
-                </Text>
-              </TouchableOpacity>
-            ))}
-          </View>
-        </View>
-        <View style={[s.row, {borderBottomWidth:0}]}>
-          <View style={s.rowIconLabel}>
-            <Ionicons name="contrast-outline" size={18} color={theme.text} style={s.rowIcon} />
-            <Text style={s.rowLabel}>High Contrast</Text>
-          </View>
-          <Switch value={highContrast} onValueChange={toggleHighContrast}
-            trackColor={{false:theme.border, true:theme.primary}}/>
         </View>
       </View>
 

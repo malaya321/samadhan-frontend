@@ -33,14 +33,18 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
-	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>We use your location to capture GPS coordinates for grievance reporting.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>We use the camera to scan complaint QR codes and capture photos for complaints.</string>
-	<key>NSPhotoLibraryUsageDescription</key>
-	<string>We need access to your photo library to attach photos to your complaint.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>We use your location to capture GPS coordinates for grievance reporting.</string>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>Occasional background location access keeps grievance status updates and nearby officer availability accurate.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>We may save captured images while attaching photos to complaints.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>We need access to your photo library to attach photos to your complaint.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Included to satisfy embedded SDKs that reference speech APIs even when the feature remains unused.</string>
 	<key>RCTNewArchEnabled</key>
 	<true/>
 	<key>UILaunchStoryboardName</key>
