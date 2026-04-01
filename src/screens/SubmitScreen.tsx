@@ -1,3 +1,4 @@
+// src/screens/SubmitScreen.tsx
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -28,11 +29,14 @@ import { extractValidationErrors, getErrorMessage } from '../utils/errorValidati
 import Ionicons from 'react-native-vector-icons/Ionicons';
 import CustomAlert, { CustomAlertProps } from '../components/CustomAlert';
 import { getVideoMetaData, Video } from 'react-native-compressor';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 Geolocation.setRNConfiguration({
   skipPermissionRequests: true,
   authorizationLevel: 'whenInUse',
 });
+
+const ministerImage = require('../../assets/icon/ministerimage.png');
 
 const { width } = Dimensions.get('window');
 
@@ -91,6 +95,7 @@ export const SubmitScreen = ({ navigation }: { navigation: any }) => {
   const { theme } = useTheme();
   const { t } = useI18n();
   const { fs } = useA11y();
+  const insets = useSafeAreaInsets();
 
   const [wardId, setWardId] = useState<number | null>(null);
   const [localityId, setLocalityId] = useState<number | null>(null);
@@ -165,7 +170,7 @@ export const SubmitScreen = ({ navigation }: { navigation: any }) => {
     }).start();
   };
 
-  const styles = makeStyles(theme, fs);
+  const styles = makeStyles(theme, fs, insets);
   const renderLabel = (text: string, icon: string) => (
     <View style={styles.labelRow}>
       <Ionicons name={icon} size={16} color={theme.primary} />
@@ -416,22 +421,16 @@ export const SubmitScreen = ({ navigation }: { navigation: any }) => {
     return Object.keys(nextErrors).length === 0;
   };
 
-  // Helper function to create FormData for file upload
   const createFileFormData = (file: EvidenceFile): FormData => {
     const formData = new FormData();
     
-    // For React Native, we need to create a proper file object
-    // The file object should have uri, name, and type properties
     const fileObject = {
       uri: file.uri,
       type: file.type,
       name: file.name,
     };
     
-    // Append the file with the key expected by the backend
     formData.append('file', fileObject as any);
-    
-    // Some backends expect additional metadata
     formData.append('fileName', file.name);
     formData.append('fileType', file.type);
     formData.append('fileKind', file.kind);
@@ -439,7 +438,6 @@ export const SubmitScreen = ({ navigation }: { navigation: any }) => {
     return formData;
   };
 
-  // Upload a single file with retry logic
   const uploadFile = async (complaintId: string | number, file: EvidenceFile, retryCount = 0): Promise<any> => {
     const maxRetries = 2;
     const formData = createFileFormData(file);
@@ -450,7 +448,7 @@ export const SubmitScreen = ({ navigation }: { navigation: any }) => {
           'Content-Type': 'multipart/form-data',
           'Accept': 'application/json',
         },
-        timeout: 30000, // 30 second timeout for file uploads
+        timeout: 30000,
       });
       
       console.log(`File ${file.name} uploaded successfully`, response.data);
@@ -458,10 +456,9 @@ export const SubmitScreen = ({ navigation }: { navigation: any }) => {
     } catch (error) {
       console.error(`Failed to upload ${file.name}:`, error);
       
-      // Retry logic
       if (retryCount < maxRetries) {
         console.log(`Retrying upload for ${file.name}, attempt ${retryCount + 1}`);
-        await new Promise(resolve => setTimeout(resolve, 1000 * (retryCount + 1))); // Exponential backoff
+        await new Promise(resolve => setTimeout(resolve, 1000 * (retryCount + 1)));
         return uploadFile(complaintId, file, retryCount + 1);
       }
       
@@ -557,6 +554,9 @@ export const SubmitScreen = ({ navigation }: { navigation: any }) => {
         type: 'success',
         title: 'Success',
         message: `Complaint #${complaintNumber} submitted successfully with ${attachmentsCount} attachment(s).`,
+        illustration: ministerImage,
+        illustrationSize: 'hero',
+        illustrationStyle: { borderRadius: 32 },
         confirmText: 'View Cases',
         onConfirm: () => navigation.navigate('MyCases'),
       });
@@ -821,9 +821,19 @@ export const SubmitScreen = ({ navigation }: { navigation: any }) => {
   );
 };
 
-const makeStyles = (theme: any, fs: (value: number) => number) => StyleSheet.create({
+const makeStyles = (theme: any, fs: (value: number) => number, insets: { top: number }) => StyleSheet.create({
   container: { flex: 1, backgroundColor: theme.background },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingTop: Platform.OS === 'ios' ? 48 : 16, paddingBottom: 12, backgroundColor: theme.primary, borderBottomLeftRadius: 20, borderBottomRightRadius: 20 },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingTop: insets.top + 16,
+    paddingBottom: 12,
+    backgroundColor: theme.primary,
+    borderBottomLeftRadius: 20,
+    borderBottomRightRadius: 20,
+  },
   backBtn: { padding: 8 },
   headerTitle: { fontSize: fs(18), fontWeight: '700', color: '#fff', marginLeft: 6 },
   headerTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },

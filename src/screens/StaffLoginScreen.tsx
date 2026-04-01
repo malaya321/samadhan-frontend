@@ -15,6 +15,7 @@ import { useA11y } from '../contexts/AccessibilityContext';
 import { useTheme } from '../contexts/ThemeContext';
 import staffApiClient from '../services/staffApi';
 import { StaffProfile, useStaffStore } from '../store/staffStore';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 type RoleHint = {
   key: string;
@@ -27,6 +28,7 @@ export const StaffLoginScreen = ({ navigation }: { navigation: any }) => {
   const { theme } = useTheme();
   const { fs } = useA11y();
   const { setSession } = useStaffStore();
+  const insets = useSafeAreaInsets();
   const [loginId, setLoginId] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
@@ -94,7 +96,7 @@ export const StaffLoginScreen = ({ navigation }: { navigation: any }) => {
 
   const styles = StyleSheet.create({
     container: { flex: 1, backgroundColor: theme.background },
-    content: { padding: 24, paddingBottom: 40 },
+    content: { padding: 24, paddingBottom: 40, paddingTop: insets.top },
     card: {
       backgroundColor: theme.surface,
       borderRadius: 18,
@@ -159,10 +161,11 @@ export const StaffLoginScreen = ({ navigation }: { navigation: any }) => {
 
   return (
     <KeyboardAvoidingView
-      style={styles.container}
+      style={[styles.container, { paddingTop: insets.top }]}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      keyboardVerticalOffset={Platform.OS === 'ios' ? insets.top + 24 : 0}
     >
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <View style={styles.card}>
           <View style={styles.topStripe}>
             <View style={{ flex: 1, backgroundColor: '#FF9933' }} />

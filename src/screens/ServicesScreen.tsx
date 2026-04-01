@@ -10,11 +10,13 @@ import { useI18n }   from '../i18n';
 import { useA11y }   from '../contexts/AccessibilityContext';
 import { apiClient } from '../services/api';
 import Ionicons from 'react-native-vector-icons/Ionicons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 export const ServicesScreen = ({ navigation, route }: { navigation: any; route: any }) => {
   const { theme }   = useTheme();
   const { t, lang } = useI18n();
   const { fs }      = useA11y();
+  const insets     = useSafeAreaInsets();
 
   const [services, setServices] = useState<any[]>([]);
   const [myApps,   setMyApps]   = useState<any[]>([]);
@@ -45,7 +47,7 @@ export const ServicesScreen = ({ navigation, route }: { navigation: any; route: 
 
   const s = StyleSheet.create({
     container: { flex:1, backgroundColor:theme.background },
-    header:    { backgroundColor:theme.surface, paddingTop:Platform.OS==='ios'?52:16,
+    header:    { backgroundColor:theme.surface, paddingTop:insets.top + 16,
                  paddingBottom:12, paddingHorizontal:16, borderBottomWidth:1, borderBottomColor:theme.border },
     title:     { fontSize:fs(20), fontWeight:'800', color:theme.text },
     tabRow:    { flexDirection:'row', paddingHorizontal:16, paddingVertical:10,

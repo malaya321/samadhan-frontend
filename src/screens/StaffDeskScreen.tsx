@@ -13,7 +13,9 @@ import {
   Platform,
   Dimensions,
 } from 'react-native';
-import { launchCamera, launchImageLibrary } from 'react-native-image-picker';
+import { launchCamera, launchImageLibrary, type ImagePickerResponse } from 'react-native-image-picker';
+import { getVideoMetaData, Video } from 'react-native-compressor';
+import { isAxiosError } from 'axios';
 import Ionicons from 'react-native-vector-icons/Ionicons';
 import { useA11y } from '../contexts/AccessibilityContext';
 import { useTheme } from '../contexts/ThemeContext';
@@ -44,6 +46,53 @@ const actionIconMap: Record<string, string> = {
   InProgress: 'play-forward-outline',
   Resolved: 'checkmark-done-outline',
   Escalated: 'arrow-up-outline',
+};
+
+const bytesToMegabytes = (bytes?: number) =>
+  (bytes != null ? `${(bytes / (1024 * 1024)).toFixed(2)} MB` : 'unknown size');
+
+const parseNumberValue = (value: unknown) => {
+  if (value === null || value === undefined) return undefined;
+  const numeric = typeof value === 'string' ? Number(value) : Number(value);
+  return Number.isFinite(numeric) ? numeric : undefined;
+};
+
+const RESOLUTION_TIMEOUT_MS = 2 * 60 * 1000;
+
+type ResolutionAsset = NonNullable<ImagePickerResponse['assets']>[number];
+
+const getResolutionAttachmentName = (asset: ResolutionAsset, kind: 'photo' | 'video') => {
+  const trimmedName = asset.fileName?.trim();
+  if (trimmedName) return trimmedName;
+  const fallbackExt = kind === 'video' ? 'mp4' : 'jpg';
+  return `resolution_${kind}_${Date.now()}.${fallbackExt}`;
+};
+
+const resolveAttachmentMime = (asset: ResolutionAsset, kind: 'photo' | 'video') => {
+  if (asset.type?.trim()) return asset.type;
+  return kind === 'video' ? 'video/mp4' : 'image/jpeg';
+};
+
+const compressResolutionVideo = async (uri: string) => {
+  try {
+    const compressedUri = await Video.compress(uri, {
+      compressionMethod: 'auto',
+      quality: 0.7,
+    });
+    try {
+      const metadata = await getVideoMetaData(compressedUri);
+      const metadataSize = parseNumberValue(metadata?.size);
+      if (metadataSize) {
+        console.log('Resolution video compressed size:', bytesToMegabytes(metadataSize));
+      }
+    } catch (metadataError) {
+      console.warn('Unable to read compressed resolution video metadata', metadataError);
+    }
+    return compressedUri;
+  } catch (error) {
+    console.warn('Resolution video compression failed', error);
+    return uri;
+  }
 };
 
 interface StaffComplaint {
@@ -263,10 +312,14 @@ export const StaffDeskScreen = () => {
     }
     setResolutionLoading(true);
     try {
-      await staffApiClient.post(`/staff/complaints/${resolvingComplaint.id}/update`, {
-        newStatus: 'Resolved',
-        notes: resolutionDescription.trim(),
-      });
+      await staffApiClient.post(
+        `/staff/complaints/${resolvingComplaint.id}/update`,
+        {
+          newStatus: 'Resolved',
+          notes: resolutionDescription.trim(),
+        },
+        { timeout: RESOLUTION_TIMEOUT_MS },
+      );
       if (resolutionAttachments.length > 0) {
         await Promise.all(
           resolutionAttachments.map((attachment) => {
@@ -278,6 +331,7 @@ export const StaffDeskScreen = () => {
             } as any);
             return staffApiClient.post(`/staff/complaints/${resolvingComplaint.id}/resolution-media`, formData, {
               headers: { 'Content-Type': 'multipart/form-data' },
+              timeout: RESOLUTION_TIMEOUT_MS,
             });
           }),
         );
@@ -286,11 +340,43 @@ export const StaffDeskScreen = () => {
       setResolvingComplaint(null);
       await load();
       showAlert('Success', 'Complaint marked as resolved successfully!', 'success');
-    } catch (error: any) {
-      showAlert('Error', error?.response?.data?.error || 'Could not mark complaint as resolved.', 'error');
+    } catch (error: unknown) {
+      if (isAxiosError(error) && error.code === 'ECONNABORTED') {
+        showAlert(
+          'Timeout',
+          'Marking this complaint resolved timed out after 2 minutes. Please try again.',
+          'warning',
+        );
+      } else if (isAxiosError(error)) {
+        showAlert('Error', error.response?.data?.error || 'Could not mark complaint as resolved.', 'error');
+      } else {
+        showAlert('Error', 'Could not mark complaint as resolved.', 'error');
+      }
     } finally {
       setResolutionLoading(false);
     }
+  };
+
+  const addResolutionAttachment = async (asset: ResolutionAsset, mediaType: 'photo' | 'video') => {
+    if (!asset.uri) return;
+    let uri = asset.uri;
+    let mime = resolveAttachmentMime(asset, mediaType);
+    if (mediaType === 'video') {
+      if (asset.fileSize) {
+        console.log('Compressing resolution video, original size:', bytesToMegabytes(asset.fileSize));
+      }
+      uri = await compressResolutionVideo(uri);
+      mime = 'video/mp4';
+    }
+    setResolutionAttachments((prev) => [
+      ...prev,
+      {
+        uri,
+        type: mime,
+        name: getResolutionAttachmentName(asset, mediaType),
+        kind: mediaType,
+      },
+    ]);
   };
 
   const pickResolutionMedia = async (mediaType: 'photo' | 'video') => {
@@ -301,16 +387,7 @@ export const StaffDeskScreen = () => {
       });
       if (response.assets?.length) {
         const asset = response.assets[0];
-        if (!asset.uri || !asset.type) return;
-        setResolutionAttachments((prev) => [
-          ...prev,
-          {
-            uri: asset.uri,
-            type: asset.type,
-            name: asset.fileName || `evidence_${Date.now()}`,
-            kind: mediaType,
-          },
-        ]);
+        await addResolutionAttachment(asset, mediaType);
       }
     } catch (err) {
       console.warn('pickResolutionMedia error', err);
@@ -325,16 +402,7 @@ export const StaffDeskScreen = () => {
       });
       if (response.assets?.length) {
         const asset = response.assets[0];
-        if (!asset.uri || !asset.type) return;
-        setResolutionAttachments((prev) => [
-          ...prev,
-          {
-            uri: asset.uri,
-            type: asset.type,
-            name: asset.fileName || `evidence_${Date.now()}`,
-            kind: mediaType,
-          },
-        ]);
+        await addResolutionAttachment(asset, mediaType);
       }
     } catch (err) {
       console.warn('captureResolutionMedia error', err);

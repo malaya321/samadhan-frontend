@@ -18,6 +18,7 @@ import { useA11y } from '../contexts/AccessibilityContext';
 import { apiClient } from '../services/api';
 import Ionicons from 'react-native-vector-icons/Ionicons';
 import CustomAlert, { CustomAlertType } from '../components/CustomAlert';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 const { width } = Dimensions.get('window');
 
@@ -37,6 +38,7 @@ export const ServiceApplyScreen = ({ route, navigation }: { route: any; navigati
   const { theme } = useTheme();
   const { fs } = useA11y();
   const { t, lang } = useI18n();
+  const insets = useSafeAreaInsets();
 
   const [notes, setNotes] = useState('');
   const [loading, setLoading] = useState(false);
@@ -193,7 +195,7 @@ export const ServiceApplyScreen = ({ route, navigation }: { route: any; navigati
       flexDirection: 'row',
       alignItems: 'center',
       paddingHorizontal: 20,
-      paddingTop: Platform.OS === 'ios' ? 52 : 20,
+      paddingTop: insets.top + 16,
       paddingBottom: 16,
       backgroundColor: theme.surface,
       borderBottomWidth: 1,
