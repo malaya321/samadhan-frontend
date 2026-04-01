@@ -9,3 +9,4 @@ android/app/build/
 # Keystores / signing (keep secrets out of git)
 *.keystore
 android/keystore.properties
+config.bat

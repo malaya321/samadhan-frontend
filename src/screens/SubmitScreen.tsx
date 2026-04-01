@@ -7,6 +7,7 @@ import {
   Dimensions,
   Image,
   KeyboardAvoidingView,
+  Linking,
   Platform,
   ScrollView,
   StyleSheet,
@@ -294,10 +295,43 @@ export const SubmitScreen = ({ navigation }: { navigation: any }) => {
     setAttachmentWarning(nextWarning);
   };
 
-  const requestPermission = async (permission: string) => {
-    const result = await request(permission);
-    return result === RESULTS.GRANTED || result === RESULTS.LIMITED;
-  };
+const requestPermission = async (permission: string) => {
+  const result = await request(permission);
+  return result === RESULTS.GRANTED || result === RESULTS.LIMITED;
+};
+
+const showLocationSettingsAlert = () => {
+  Alert.alert(
+    'Location Permission',
+    'Please enable location access from Settings so we can capture your current position.',
+    [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Open Settings',
+        onPress: () => Linking.openSettings().catch(() => {}),
+      },
+    ],
+  );
+};
+
+const requestLocationPermission = async () => {
+  const permission = Platform.OS === 'ios'
+    ? PERMISSIONS.IOS.LOCATION_WHEN_IN_USE
+    : PERMISSIONS.ANDROID.ACCESS_FINE_LOCATION;
+
+  const status = await request(permission);
+  if (status === RESULTS.BLOCKED) {
+    showLocationSettingsAlert();
+    return false;
+  }
+
+  if (status === RESULTS.DENIED || status === RESULTS.UNAVAILABLE) {
+    Alert.alert('Permission Needed', 'Location permission is required.');
+    return false;
+  }
+
+  return status === RESULTS.GRANTED || status === RESULTS.LIMITED;
+};
 
   const pickPhoto = async () => {
     const permission =
@@ -364,17 +398,13 @@ export const SubmitScreen = ({ navigation }: { navigation: any }) => {
   const captureGps = async () => {
     setGpsLoading(true);
     try {
-      const permission = Platform.OS === 'ios'
-        ? PERMISSIONS.IOS.LOCATION_WHEN_IN_USE
-        : PERMISSIONS.ANDROID.ACCESS_FINE_LOCATION;
-      if (!(await requestPermission(permission))) {
-        Alert.alert('Permission Needed', 'Location permission is required.');
-        return;
-      }
+    if (!(await requestLocationPermission())) {
+      return;
+    }
 
-      if (Platform.OS === 'ios') {
-        await Geolocation.requestAuthorization('whenInUse');
-      }
+    if (Platform.OS === 'ios') {
+      await Geolocation.requestAuthorization('whenInUse');
+    }
 
       const fetchPosition = (highAccuracy: boolean, timeout: number) =>
         new Promise<{ coords: { latitude: number; longitude: number } }>((resolve, reject) => {
@@ -402,7 +432,11 @@ export const SubmitScreen = ({ navigation }: { navigation: any }) => {
       });
     } catch (error) {
       console.warn('captureGps error', error);
+    if ((error as any)?.code === 1) {
+      showLocationSettingsAlert();
+    } else {
       Alert.alert('GPS Error', 'Unable to capture your current location.');
+    }
     } finally {
       setGpsLoading(false);
     }
